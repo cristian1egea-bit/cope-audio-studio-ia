@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>COPE Audio Studio IA</title>
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob: https:; media-src 'self' blob: https://storage.googleapis.com https://*.elevenlabs.io https://*.elevenlabsusercontent.com; connect-src 'self' https://api.elevenlabs.io https://api.openai.com https://api.envato.com; worker-src 'self'; manifest-src 'self'; base-uri 'self'; form-action 'none'; object-src 'none'">
+  <meta name="referrer" content="no-referrer">
+  <meta name="theme-color" content="#0a1020">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="COPE Studio">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="icon" href="icons/icon-192.png">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="stylesheet" href="styles.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <div id="install-hint" class="install-hint" hidden>
+    Para instalarla: pulsa <strong>Compartir</strong> y luego <strong>Añadir a pantalla de inicio</strong>.
+    <button type="button" class="link" data-close-hint>Cerrar</button>
+  </div>
+
+  <!-- Bloqueo: primera vez (crear contraseña) o desbloqueo -->
+  <main id="view-lock" class="view login" hidden>
+    <img src="icons/icon-192.png" alt="" class="login-logo" width="96" height="96">
+    <h1>COPE Audio Studio IA</h1>
+    <form id="lock-form" class="card" autocomplete="off">
+      <p class="hint" id="lock-intro"></p>
+      <label>Contraseña <input name="pass" type="password" autocomplete="current-password" required minlength="8"></label>
+      <label id="lock-pass2" hidden>Repite la contraseña <input name="pass2" type="password" autocomplete="new-password"></label>
+      <button class="btn primary" type="submit" id="lock-btn">Entrar</button>
+      <p class="error" id="lock-error" role="alert"></p>
+      <button type="button" class="link" id="lock-reset" hidden>He olvidado la contraseña (borra todo)</button>
+    </form>
+  </main>
+
+  <div id="view-app" class="view app" hidden>
+    <header class="topbar">
+      <div class="brand"><span class="dot"></span>COPE Audio Studio <b>IA</b></div>
+      <div class="credits" id="credits" title="Caracteres disponibles en ElevenLabs"></div>
+      <button class="btn ghost small" id="lock-now">Bloquear</button>
+    </header>
+
+    <nav class="tabs" role="tablist">
+      <button role="tab" class="tab active" data-tab="nueva">Nueva cuña</button>
+      <button role="tab" class="tab" data-tab="proyectos">Mis cuñas</button>
+      <button role="tab" class="tab" data-tab="ajustes">Ajustes</button>
+    </nav>
+
+    <section id="tab-nueva" class="panel">
+      <div class="grid">
+        <div class="card">
+          <h2 id="editor-title">Datos de la cuña</h2>
+          <div class="row2">
+            <label>Cliente <input id="f-cliente" maxlength="80" placeholder="Ej. Muebles Pérez"></label>
+            <label>Título <input id="f-titulo" maxlength="80" placeholder="Ej. Rebajas de enero"></label>
+          </div>
+          <label>Duración de la cuña</label>
+          <div class="chips" id="dur-chips">
+            <button class="chip" data-d="10">10 s</button><button class="chip" data-d="15">15 s</button>
+            <button class="chip" data-d="20">20 s</button><button class="chip active" data-d="30">30 s</button>
+            <button class="chip" data-d="45">45 s</button><button class="chip" data-d="60">60 s</button>
+            <input id="f-dur" type="number" inputmode="numeric" min="5" max="120" value="30" class="dur-input" aria-label="Duración en segundos">
+          </div>
+          <label for="f-texto">Texto de la cuña</label>
+          <textarea id="f-texto" rows="7" maxlength="2500" placeholder="Escribe o pega el guion. En la fase 2 lo redactará ChatGPT a partir de tus ideas y webs."></textarea>
+          <div class="meter"><div id="meter-bar"></div></div>
+          <p class="hint" id="meter-text">0 palabras · ~0 s de locución</p>
+          <button class="btn ghost small" id="new-cuña" hidden>Empezar una cuña nueva</button>
+        </div>
+
+        <div class="card">
+          <h2>Voz</h2>
+          <div class="seg" id="src-seg">
+            <button class="active" data-src="mine">Mis voces</button>
+            <button data-src="library">Biblioteca ElevenLabs</button>
+          </div>
+          <div class="seg" id="gender-seg">
+            <button class="active" data-g="">Todas</button>
+            <button data-g="male">Masculina</button>
+            <button data-g="female">Femenina</button>
+          </div>
+          <input id="voice-search" type="search" placeholder="Buscar voz…" autocomplete="off">
+          <label class="check"><input type="checkbox" id="only-pen" checked> Solo español peninsular</label>
+          <ul class="voices" id="voices" aria-live="polite"></ul>
+          <button class="btn ghost small" id="more-voices" hidden>Cargar más</button>
+          <div class="test">
+            <input id="test-text" maxlength="200" value="Hola, esto es una prueba de voz para COPE Elche.">
+            <button class="btn small" id="test-voice" disabled>Probar con mi texto</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="card result" id="result" hidden>
+        <h2>Resultado</h2>
+        <p id="job-status" class="status"></p>
+        <div id="result-player"></div>
+      </div>
+
+      <div class="actions sticky">
+        <div class="selected" id="selected-voice">Ninguna voz elegida</div>
+        <button class="btn primary big" id="generate">Generar locución</button>
+      </div>
+    </section>
+
+    <section id="tab-proyectos" class="panel" hidden>
+      <div class="card"><ul class="projects" id="projects"></ul></div>
+      <div class="card" id="project-detail" hidden></div>
+    </section>
+
+    <section id="tab-ajustes" class="panel" hidden>
+      <form class="card" id="keys-form" autocomplete="off">
+        <h2>Claves de servicios</h2>
+        <p class="hint">Se guardan cifradas con tu contraseña solo en este aparato. Nunca salen de él salvo hacia el servicio correspondiente.</p>
+        <label>ElevenLabs <input name="elevenlabs" type="password" autocomplete="off" placeholder="sk_…"></label>
+        <label>OpenAI (ChatGPT) · fase 2 <input name="openai" type="password" autocomplete="off" placeholder="sk-…"></label>
+        <label>Envato / AudioJungle · fase 3 <input name="envato" type="password" autocomplete="off"></label>
+        <label>Modelo de voz
+          <select name="model" id="f-model">
+            <option value="eleven_multilingual_v2">Multilingual v2 (calidad, recomendado)</option>
+            <option value="eleven_v3">Eleven v3 (más expresivo)</option>
+            <option value="eleven_flash_v2_5">Flash v2.5 (rápido y barato)</option>
+          </select>
+        </label>
+        <button class="btn primary" type="submit">Guardar claves</button>
+        <button class="btn small" type="button" id="check-keys">Comprobar ElevenLabs</button>
+        <p class="hint" id="keys-status"></p>
+      </form>
+      <div class="card">
+        <h2>Este aparato</h2>
+        <p class="hint" id="storage-info"></p>
+        <button class="btn small" id="change-pass">Cambiar contraseña</button>
+        <button class="btn small" id="wipe">Borrar todo de este aparato</button>
+      </div>
+    </section>
+
+    <audio id="player" preload="none" playsinline></audio>
+  </div>
+  <div id="toast" class="toast" role="status" hidden></div>
+  <div id="modal" class="modal" hidden></div>
+</body>
+</html>
