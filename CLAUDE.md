@@ -11,6 +11,8 @@ Se usa **solo en iPhone y iPad**, instalada desde Safari en la pantalla de inici
 - Idioma: **español**. Voces: **acento peninsular** (filtro activado por defecto, con selector de género).
 - Los textos de las cuñas los genera **ChatGPT con la API de OpenAI**, no Claude. Claude solo programa la app.
 - Entrega siempre en **MP3** (44,1 kHz, 128 kbps).
+- **Etiquetado automático** (botón ✨, como "Enhance" de la web de ElevenLabs): ChatGPT inserta etiquetas de audio en inglés (`[excited]`, `[short pause]`…) sin cambiar ninguna palabra; si cambia palabras, se rechaza. Las etiquetas solo funcionan con `eleven_v4`/`eleven_v3`: si el texto lleva etiquetas y el modelo elegido es otro, se genera con `eleven_v4`. El medidor de duración no cuenta las etiquetas.
+- Modelo de ChatGPT: automático (elige el más económico disponible en la cuenta, lista `GPT_PREF` en `app.js`) o el que se elija en Ajustes.
 - La duración se elige en la app (5–120 s, atajos 10/15/20/30/45/60) y un medidor estima si el texto cabe.
 - Cada cambio (texto, voz o música) crea una **edición nueva**; las anteriores se conservan.
 - **Guardar**: botones "Guardar edición en Archivos" y "Guardar como definitiva" → hoja de Compartir de iOS → "Guardar en Archivos", y el usuario elige la carpeta. Nombres `cliente_titulo_vN.mp3` y `cliente_titulo_DEFINITIVA.mp3`. Las cuñas no se publican en ningún sitio.

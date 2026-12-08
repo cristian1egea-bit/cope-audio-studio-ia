@@ -1,5 +1,5 @@
 // Guarda la app para que abra sin red. Nunca guarda llamadas a ElevenLabs, OpenAI ni Envato.
-const VERSION = 'cas-v2';
+const VERSION = 'cas-v3';
 const SHELL = ['./', 'index.html', 'styles.css', 'app.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/apple-touch-icon.png'];
 self.addEventListener('install', (e) => e.waitUntil(caches.open(VERSION).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting())));
 self.addEventListener('activate', (e) => e.waitUntil(

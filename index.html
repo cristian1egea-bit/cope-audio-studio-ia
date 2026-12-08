@@ -67,6 +67,11 @@
           </div>
           <label for="f-texto">Texto de la cuña</label>
           <textarea id="f-texto" rows="7" maxlength="2500" placeholder="Escribe o pega el guion. En la fase 2 lo redactará ChatGPT a partir de tus ideas y webs."></textarea>
+          <div class="tagbar">
+            <button class="btn small" id="auto-tag" type="button">✨ Etiquetar automáticamente</button>
+            <button class="btn ghost small" id="undo-tag" type="button" hidden>Deshacer etiquetas</button>
+          </div>
+          <p class="hint">Añade con ChatGPT etiquetas de interpretación como <code>[excited]</code> o <code>[short pause]</code> (en inglés, como las usa ElevenLabs), igual que el botón de la web de ElevenLabs. Puedes editarlas a mano.</p>
           <div class="meter"><div id="meter-bar"></div></div>
           <p class="hint" id="meter-text">0 palabras · ~0 s de locución</p>
           <button class="btn ghost small" id="new-cuña" hidden>Empezar una cuña nueva</button>
@@ -120,12 +125,17 @@
         <label>Envato / AudioJungle · fase 3 <input name="envato" type="password" autocomplete="off"></label>
         <label>Modelo de voz
           <select name="model" id="f-model">
-            <option value="eleven_multilingual_v2">Multilingual v2 (calidad, recomendado)</option>
-            <option value="eleven_v3">Eleven v3 (más expresivo)</option>
+            <option value="eleven_v4">Eleven v4 (recomendado, admite etiquetas)</option>
+            <option value="eleven_v3">Eleven v3 (expresivo, admite etiquetas)</option>
+            <option value="eleven_multilingual_v2">Multilingual v2 (sin etiquetas)</option>
             <option value="eleven_flash_v2_5">Flash v2.5 (rápido y barato)</option>
           </select>
         </label>
+        <label>Modelo de ChatGPT
+          <select name="gptmodel" id="f-gptmodel"><option value="">Automático</option></select>
+        </label>
         <button class="btn primary" type="submit">Guardar claves</button>
+        <button class="btn small" type="button" id="load-gpt">Cargar modelos de ChatGPT</button>
         <button class="btn small" type="button" id="check-keys">Comprobar ElevenLabs</button>
         <p class="hint" id="keys-status"></p>
       </form>

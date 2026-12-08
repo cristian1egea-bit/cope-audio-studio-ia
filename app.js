@@ -55,7 +55,7 @@ const vault = {
   key: null, salt: null, secrets: null,
   async create(pass) {
     this.salt = crypto.getRandomValues(new Uint8Array(16)); this.key = await deriveKey(pass, this.salt);
-    this.secrets = { elevenlabs: '', openai: '', envato: '', model: 'eleven_multilingual_v2' }; await this.save();
+    this.secrets = { elevenlabs: '', openai: '', envato: '', model: 'eleven_v4', gptmodel: '' }; await this.save();
   },
   async unlock(pass) {
     const v = await idb.get('kv', 'vault'); this.salt = unb64(v.salt);
@@ -110,11 +110,72 @@ async function libraryVoices({ gender, search, page }) {
   return { has_more: !!r.has_more, voices: (r.voices || []).map((v) => ({ voice_id: v.voice_id, public_owner_id: v.public_owner_id,
     name: v.name, preview_url: v.preview_url, gender: (v.gender || '').toLowerCase(), accent: v.accent || '', age: v.age || '', in_library: false })) };
 }
-const tts = (voiceId, text) => el(`/v1/text-to-speech/${encodeURIComponent(voiceId)}`, {
-  method: 'POST', audio: true, query: { output_format: 'mp3_44100_128' },
-  body: { text, model_id: vault.secrets.model || 'eleven_multilingual_v2',
-    voice_settings: { stability: 0.5, similarity_boost: 0.75, style: 0.3, use_speaker_boost: true } },
-});
+// Las etiquetas [..] solo las entienden v3 y v4: con otro modelo las leería en voz alta.
+const TAG_RE = /\[[^\]\n]{1,40}\]/g;
+const hasTags = (t) => TAG_RE.test(t) && !(TAG_RE.lastIndex = 0);
+const supportsTags = (m) => /^eleven_v[34]/.test(m || '');
+function modelFor(text) {
+  const m = vault.secrets.model || 'eleven_v4';
+  return hasTags(text) && !supportsTags(m) ? 'eleven_v4' : m;
+}
+const tts = (voiceId, text) => {
+  const model = modelFor(text);
+  return el(`/v1/text-to-speech/${encodeURIComponent(voiceId)}`, {
+    method: 'POST', audio: true, query: { output_format: 'mp3_44100_128' },
+    body: { text, model_id: model, voice_settings: supportsTags(model)
+      ? { stability: 0.5, similarity_boost: 0.75 }
+      : { stability: 0.5, similarity_boost: 0.75, style: 0.3, use_speaker_boost: true } },
+  });
+};
+
+// ================= ChatGPT (API de OpenAI) =================
+const OA = 'https://api.openai.com';
+async function oa(path, body) {
+  const key = vault.secrets?.openai;
+  if (!key) throw new ApiError(0, 'Falta la clave de OpenAI (ChatGPT). Ponla en Ajustes.', false);
+  let res;
+  try {
+    res = await fetch(OA + path, { method: body ? 'POST' : 'GET',
+      headers: { Authorization: `Bearer ${key}`, ...(body ? { 'Content-Type': 'application/json' } : {}) },
+      body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout?.(90000) });
+  } catch { throw new ApiError(0, 'Sin conexión con OpenAI', true); }
+  if (!res.ok) {
+    let d = ''; try { d = (await res.json())?.error?.message || ''; } catch {}
+    throw new ApiError(res.status, res.status === 401 ? 'La clave de OpenAI no es válida'
+      : res.status === 429 ? 'OpenAI: límite alcanzado o sin saldo. Revisa tu cuenta de OpenAI.'
+      : `OpenAI respondió ${res.status}${d ? `: ${d}` : ''}`, res.status >= 500);
+  }
+  return res.json();
+}
+const GPT_PREF = [/^gpt-6-luna$/, /^gpt-6\.2-sol$/, /^gpt-5\.4-mini$/, /^gpt-5-mini$/, /^gpt-4\.1-mini$/, /^gpt-4o-mini$/];
+async function gptModels() {
+  const r = await oa('/v1/models');
+  return r.data.map((m) => m.id).filter((id) => /^gpt-/.test(id) && !/audio|realtime|transcribe|tts|image|search/.test(id)).sort();
+}
+async function gptModel() {
+  if (vault.secrets.gptmodel) return vault.secrets.gptmodel;
+  const ids = await gptModels();
+  const pick = GPT_PREF.map((re) => ids.find((id) => re.test(id))).find(Boolean) || ids.find((id) => /mini/.test(id)) || ids[0];
+  if (!pick) throw new Error('Tu cuenta de OpenAI no tiene modelos de texto disponibles');
+  vault.secrets.gptmodel = pick; await vault.save(); return pick;
+}
+const TAG_PROMPT = `Eres director de locución de cuñas de radio en España. Recibes el guion de una cuña en español y devuelves EXACTAMENTE el mismo texto, palabra por palabra, añadiendo etiquetas de interpretación de ElevenLabs entre corchetes para que la locución suene natural y comercial.
+Reglas:
+- No cambies, quites ni añadas palabras del guion. Solo insertas etiquetas.
+- Etiquetas en inglés y minúscula, que es como las entiende ElevenLabs: [excited], [warmly], [cheerfully], [confidently], [friendly], [energetic], [whispers], [emphasized], [short pause], [pause], [laughs softly], [curious], [serious].
+- Coloca cada etiqueta justo antes del fragmento al que afecta. Usa pocas: como máximo una por frase. Termina con una etiqueta adecuada para el cierre (nombre del anunciante, dirección o teléfono).
+- Respeta signos de puntuación, mayúsculas y saltos de línea.
+- Devuelve solo el texto etiquetado, sin comillas ni explicaciones.`;
+async function autoTag(text) {
+  const model = await gptModel();
+  const r = await oa('/v1/chat/completions', { model, messages: [{ role: 'system', content: TAG_PROMPT }, { role: 'user', content: text }] });
+  const out = (r.choices?.[0]?.message?.content || '').trim();
+  // Comprobación: el texto sin etiquetas debe ser el original.
+  const norm = (t) => t.replace(TAG_RE, ' ').replace(/\s+/g, ' ').trim().toLowerCase();
+  if (!out) throw new Error('ChatGPT no devolvió texto');
+  if (norm(out) !== norm(text)) throw new Error('ChatGPT cambió palabras del guion. Vuelve a intentarlo.');
+  return out;
+}
 
 // ================= Estado e interfaz =================
 const state = { src: 'mine', gender: '', search: '', page: 0, voices: [], voice: null, editing: null, playingBtn: null, hiddenAt: 0 };
@@ -209,11 +270,12 @@ $$('.tab').forEach((t) => t.addEventListener('click', () => {
 function fillSettings() {
   const f = $('#keys-form');
   f.elevenlabs.value = vault.secrets.elevenlabs || ''; f.openai.value = vault.secrets.openai || '';
-  f.envato.value = vault.secrets.envato || ''; f.model.value = vault.secrets.model || 'eleven_multilingual_v2';
+  f.envato.value = vault.secrets.envato || ''; f.model.value = vault.secrets.model || 'eleven_v4';
+  fillGptSelect(vault.secrets.gptmodel ? [vault.secrets.gptmodel] : []);
 }
 $('#keys-form').addEventListener('submit', async (e) => {
   e.preventDefault(); const f = e.target;
-  Object.assign(vault.secrets, { elevenlabs: f.elevenlabs.value.trim(), openai: f.openai.value.trim(), envato: f.envato.value.trim(), model: f.model.value });
+  Object.assign(vault.secrets, { elevenlabs: f.elevenlabs.value.trim(), openai: f.openai.value.trim(), envato: f.envato.value.trim(), model: f.model.value, gptmodel: f.gptmodel.value });
   await vault.save(); toast('Claves guardadas y cifradas'); loadVoices(true); loadCredits();
 });
 $('#check-keys').addEventListener('click', async () => {
@@ -221,6 +283,36 @@ $('#check-keys').addEventListener('click', async () => {
   try { const s = await el('/v1/user/subscription'); st.textContent = `ElevenLabs OK · plan ${s.tier} · ${(s.character_limit - s.character_count).toLocaleString('es-ES')} caracteres disponibles`; }
   catch (err) { st.textContent = err.message; }
 });
+function fillGptSelect(ids) {
+  const sel = $('#f-gptmodel'), cur = vault.secrets.gptmodel || '';
+  sel.innerHTML = '<option value="">Automático</option>' + [...new Set([cur, ...ids].filter(Boolean))].map((id) => `<option${id === cur ? ' selected' : ''}>${esc(id)}</option>`).join('');
+}
+$('#load-gpt').addEventListener('click', async () => {
+  const st = $('#keys-status'); st.textContent = 'Consultando OpenAI…';
+  try {
+    vault.secrets.openai = $('#keys-form').openai.value.trim();
+    const ids = await gptModels(); fillGptSelect(ids); st.textContent = `OpenAI OK · ${ids.length} modelos disponibles`;
+  } catch (err) { st.textContent = err.message; }
+});
+// ---------- Etiquetado automático ----------
+let beforeTag = null;
+$('#auto-tag').addEventListener('click', async (e) => {
+  const t = $('#f-texto'), text = t.value.trim(), btn = e.currentTarget;
+  if (!text) return toast('Escribe primero el texto de la cuña', true);
+  const clean = text.replace(TAG_RE, ' ').replace(/[ \t]{2,}/g, ' ').replace(/ +([.,;:!?])/g, '$1').trim();
+  btn.disabled = true; btn.textContent = 'Etiquetando…';
+  try {
+    const tagged = await autoTag(clean);
+    beforeTag = t.value; t.value = tagged; $('#undo-tag').hidden = false; updateMeter(); saveDraft();
+    const m = vault.secrets.model || 'eleven_v4';
+    toast(supportsTags(m) ? 'Etiquetas añadidas' : 'Etiquetas añadidas. Se generará con Eleven v4, que las entiende.');
+  } catch (err) { toast(err.message, true); }
+  finally { btn.disabled = false; btn.textContent = '✨ Etiquetar automáticamente'; }
+});
+$('#undo-tag').addEventListener('click', () => {
+  if (beforeTag === null) return; $('#f-texto').value = beforeTag; beforeTag = null; $('#undo-tag').hidden = true; updateMeter(); saveDraft();
+});
+
 async function storageInfo() {
   const e = await navigator.storage?.estimate?.(); const persisted = await navigator.storage?.persisted?.();
   $('#storage-info').textContent = (e ? `Ocupado: ${(e.usage / 1048576).toFixed(1)} MB. ` : '') +
@@ -245,7 +337,7 @@ const syncChips = () => $$('.chip').forEach((c) => c.classList.toggle('active', 
 $('#dur-chips').addEventListener('click', (e) => { const c = e.target.closest('.chip'); if (!c) return; $('#f-dur').value = c.dataset.d; syncChips(); updateMeter(); saveDraft(); });
 $('#f-dur').addEventListener('input', () => { syncChips(); updateMeter(); saveDraft(); });
 function updateMeter() {
-  const words = ($('#f-texto').value.trim().match(/\S+/g) || []).length, secs = Math.round(words / WPS), target = dur();
+  const words = ($('#f-texto').value.replace(TAG_RE, ' ').trim().match(/\S+/g) || []).length, secs = Math.round(words / WPS), target = dur();
   const ratio = secs / Math.max(1, target - 2);
   $('#meter-bar').style.width = `${Math.min(100, ratio * 100)}%`;
   $('#meter-bar').style.background = ratio > 1.05 ? 'var(--err)' : ratio > 0.85 ? 'var(--ok)' : 'var(--warn)';
@@ -380,7 +472,7 @@ $('#generate').addEventListener('click', async () => {
   else { p = { cliente, titulo, duracion: dur(), estado: 'borrador', created: Date.now(), updated: Date.now() }; p.id = await idb.put('projects', p); }
   setEditing(p); saveDraft();
   $('#result').hidden = false; $('#job-status').className = 'status wait'; $('#job-status').textContent = 'En cola…'; $('#result-player').innerHTML = '';
-  await enqueueVersion(p, { texto, voiceId: state.voice.voice_id, voiceName: state.voice.name });
+  await enqueueVersion(p, { texto, voiceId: state.voice.voice_id, voiceName: state.voice.name, model: modelFor(texto) });
 });
 
 // ================= Guardar en Archivos =================

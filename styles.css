@@ -108,3 +108,5 @@ select { width: 100%; background: var(--surface2); border: 1px solid var(--line)
   .brand { font-size: .95rem; white-space: nowrap; }
   .credits { display: none; }
 }
+.tagbar { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+code { background: var(--surface2); padding: 1px 5px; border-radius: 6px; font-size: .85em; }
